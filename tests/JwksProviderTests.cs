@@ -179,6 +179,51 @@ public class JwksProviderTests
     }
 
     [Fact]
+    public void Shared_HttpClient_Times_Out_After_Five_Seconds()
+    {
+        var sharedClientField = typeof(JwksProvider).GetField("SharedHttpClient", BindingFlags.NonPublic | BindingFlags.Static);
+        var sharedClient = (HttpClient?)sharedClientField?.GetValue(null);
+
+        Assert.NotNull(sharedClient);
+        Assert.Equal(TimeSpan.FromSeconds(5), sharedClient.Timeout);
+    }
+
+    [Fact]
+    public void Default_Document_Retrievers_Use_The_Shared_HttpClient()
+    {
+        var sharedClientField = typeof(JwksProvider).GetField("SharedHttpClient", BindingFlags.NonPublic | BindingFlags.Static);
+        var sharedClient = sharedClientField?.GetValue(null);
+        var docRetrieverField = typeof(JwksProvider).GetField("_documentRetriever", BindingFlags.NonPublic | BindingFlags.Instance);
+        var retrieverClientField = typeof(HttpDocumentRetriever).GetField("_httpClient", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        var firstRetriever = docRetrieverField?.GetValue(new JwksProvider(Options));
+        var secondRetriever = docRetrieverField?.GetValue(new JwksProvider(Options));
+
+        Assert.NotNull(sharedClient);
+        Assert.IsType<HttpDocumentRetriever>(firstRetriever);
+        Assert.Same(sharedClient, retrieverClientField?.GetValue(firstRetriever));
+        Assert.Same(sharedClient, retrieverClientField?.GetValue(secondRetriever));
+    }
+
+    // HttpClient throws TaskCanceledException when a request times out.
+    [Fact]
+    public void Resolver_Retries_Timed_Out_Jwks_Fetch_And_Returns_Key()
+    {
+        var provider = CreateProviderWithInjectedDependencies(out var mockCache, out var mockRetriever);
+        mockCache.Setup(x => x.TryGetKey(Kid, out It.Ref<SecurityKey>.IsAny)).Returns(false);
+        mockRetriever.SetupSequence(r => r.GetDocumentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("timed out"))
+            .ThrowsAsync(new TaskCanceledException("timed out"))
+            .ReturnsAsync(FakeKeyJson);
+
+        var parameters = provider.GetTokenValidationParameters();
+        var keys = parameters.IssuerSigningKeyResolver("token", null, Kid, parameters);
+
+        Assert.Single(keys);
+        mockRetriever.Verify(r => r.GetDocumentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+    }
+
+    [Fact]
     public void Resolver_Throws_If_DocumentRetriever_Fails()
     {
         var provider = CreateProviderWithInjectedDependencies(out var mockCache, out var mockRetriever);

@@ -10,7 +10,8 @@
   <p align="center">
     <b>
       <a href="https://wristband.dev">Website</a> • 
-      <a href="https://docs.wristband.dev/">Documentation</a>
+      <a href="https://docs.wristband.dev/">Documentation</a> • 
+      <a href="https://docs.wristband.dev/llms.txt">LLMs.txt</a>
     </b>
   </p>
 </div>
@@ -111,7 +112,7 @@ You should see the dependency added to your `.csproj` file:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Wristband.AspNet.Auth.Jwt" Version="1.0.0" />
+  <PackageReference Include="Wristband.AspNet.Auth.Jwt" Version="1.1.0" />
 </ItemGroup>
 ```
 
@@ -630,7 +631,7 @@ else
 }
 ```
 
-**Note:** For advanced multi-instance scenarios, see our [Multi-Instance JWT Validation Guide](docs/MULTI_INSTANCE_JWT_GUIDE.md).
+**Note:** For advanced multi-instance scenarios, see our [Multi-Instance JWT Validation Guide](MULTI_APP_VALIDATION_GUIDE.md).
 
 #### `JwtValidationResult`
 

@@ -312,6 +312,17 @@ app2Group.MapGet("/settings", () => Results.Ok("App2 settings"));
 For scenarios where the app is determined from the request (e.g., subdomain, header, route parameter):
 
 ```csharp
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Wristband.AspNet.Auth.Jwt;
+
+namespace YourApp.Authorization;
+
+public class DynamicMultiAppJwtRequirement : IAuthorizationRequirement
+{
+}
+
 public class DynamicMultiAppJwtHandler : AuthorizationHandler<DynamicMultiAppJwtRequirement>
 {
     private readonly Dictionary<string, WristbandJwtValidator> _validators;
@@ -455,6 +466,11 @@ app.MapGet("/api/app2/data", () => "Hello")
 [Fact]
 public async Task MultiAppJwtHandler_ValidatesApp1Jwt_Succeeds()
 {
+    // Mock HttpContext with valid App1 JWT in Authorization header
+    var httpContext = new DefaultHttpContext();
+    var validApp1Token = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."; // Valid JWT for app1
+    httpContext.Request.Headers["Authorization"] = $"Bearer {validApp1Token}";
+
     var handler = new MultiAppJwtHandler();
     var requirement = new MultiAppJwtRequirement("app1");
     var user = new ClaimsPrincipal();
@@ -462,16 +478,10 @@ public async Task MultiAppJwtHandler_ValidatesApp1Jwt_Succeeds()
         new[] { requirement },
         user,
         httpContext);
-    
-    // Mock HttpContext with valid App1 JWT in Authorization header
-    var httpContext = new DefaultHttpContext();
-    var validApp1Token = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."; // Valid JWT for app1
-    httpContext.Request.Headers["Authorization"] = $"Bearer {validApp1Token}";
-    
-    await handler.HandleRequirementAsync(authContext, requirement);
+
+    await handler.HandleAsync(authContext);
 
     Assert.True(authContext.HasSucceeded);
-    Assert.NotNull(httpContext.User);
     Assert.Equal("app1-user-id", httpContext.User.FindFirst("sub")?.Value);
 }
 ```
@@ -480,7 +490,7 @@ public async Task MultiAppJwtHandler_ValidatesApp1Jwt_Succeeds()
 
 ## Troubleshooting
 
-### Issue: `context.User` is null in endpoint
+### Issue: `context.User` has no JWT claims in endpoint
 
 **Solution:** Make sure you're calling the `Validate(HttpContext)` overload in your handler, not the `Validate(string)` overload.
 

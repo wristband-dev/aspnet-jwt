@@ -14,6 +14,19 @@ internal class JwksProvider : IJwksProvider
     private const int MaxJwksFetchAttempts = 3;
     private static readonly TimeSpan JwksFetchRetryDelay = TimeSpan.FromMilliseconds(100);
 
+    // Each JWKS HTTP request gives up after 5 seconds, so a hung endpoint can't hold a request for long.
+    private static readonly TimeSpan JwksFetchTimeout = TimeSpan.FromSeconds(5);
+
+    // Shared by every JwksProvider. Each request times out after 5 seconds, and connections are
+    // replaced every 15 minutes so DNS changes are picked up.
+    private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(15),
+    })
+    {
+        Timeout = JwksFetchTimeout,
+    };
+
     private readonly string _jwksUri;
     private readonly string _issuerDomain;
     private readonly JsonWebKeySetRetriever _keySetRetriever;
@@ -40,7 +53,7 @@ internal class JwksProvider : IJwksProvider
 
         _issuerDomain = $"https://{options.WristbandApplicationVanityDomain}";
         _jwksUri = $"{_issuerDomain}{JwksApiPath}";
-        _documentRetriever = documentRetriever ?? new HttpDocumentRetriever { RequireHttps = true };
+        _documentRetriever = documentRetriever ?? new HttpDocumentRetriever(SharedHttpClient) { RequireHttps = true };
         _keySetRetriever = keySetRetriever ?? new JsonWebKeySetRetriever();
         _jwksCache = jwksCache ?? new JwksCache(options.JwksCacheMaxSize, options.JwksCacheTtl);
     }
@@ -88,7 +101,7 @@ internal class JwksProvider : IJwksProvider
 
     /// <summary>
     /// Fetches the JWKS, trying up to 3 times with 100ms between attempts so that a brief network failure doesn't
-    /// reject a valid token.
+    /// reject a valid token. Each HTTP request times out after 5 seconds.
     /// </summary>
     /// <returns>The JSON Web Key Set.</returns>
     /// <exception cref="SecurityTokenSignatureKeyNotFoundException">Thrown when every attempt fails.</exception>

@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -117,6 +118,16 @@ public class WristbandJwtValidator
             });
         }
 
+        var invalidTimeClaimError = GetInvalidTimeClaimError(token);
+        if (invalidTimeClaimError != null)
+        {
+            return Task.FromResult(new JwtValidationResult
+            {
+                IsValid = false,
+                ErrorMessage = invalidTimeClaimError,
+            });
+        }
+
         var tokenValidationParams = _jwksProvider.GetTokenValidationParameters();
         var tokenHandler = new JwtSecurityTokenHandler();
 
@@ -163,6 +174,22 @@ public class WristbandJwtValidator
             {
                 IsValid = false,
                 ErrorMessage = "Token has expired",
+            });
+        }
+        catch (SecurityTokenNoExpirationException)
+        {
+            return Task.FromResult(new JwtValidationResult
+            {
+                IsValid = false,
+                ErrorMessage = "Token has a missing or invalid exp claim",
+            });
+        }
+        catch (SecurityTokenNotYetValidException)
+        {
+            return Task.FromResult(new JwtValidationResult
+            {
+                IsValid = false,
+                ErrorMessage = "Token not yet valid",
             });
         }
         catch (SecurityTokenInvalidSignatureException)
@@ -247,6 +274,49 @@ public class WristbandJwtValidator
                 IsValid = false,
                 ErrorMessage = ex.Message,
             };
+        }
+    }
+
+    /// <summary>
+    /// Checks the token's exp and nbf claims for values that aren't JSON numbers. .NET would otherwise accept a
+    /// numeric string such as "1700000000", and reject any other string with a generic decoding error.
+    /// A missing exp isn't handled here, since .NET already rejects it with SecurityTokenNoExpirationException.
+    /// nbf is optional, so a missing nbf is skipped. A null nbf is rejected, since .NET can't read it.
+    /// </summary>
+    /// <param name="token">The raw JWT token.</param>
+    /// <returns>The error message for the first invalid claim, or null if both are valid or absent.</returns>
+    private static string? GetInvalidTimeClaimError(string token)
+    {
+        var parts = token.Split('.');
+        if (parts.Length != 3)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(parts[1]));
+            if (payload.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            if (payload.RootElement.TryGetProperty("exp", out var exp) && exp.ValueKind != JsonValueKind.Number)
+            {
+                return "Token has a missing or invalid exp claim";
+            }
+
+            if (payload.RootElement.TryGetProperty("nbf", out var nbf) && nbf.ValueKind != JsonValueKind.Number)
+            {
+                return "Token has an invalid nbf claim";
+            }
+
+            return null;
+        }
+        catch (Exception)
+        {
+            // A payload that can't be decoded is left for .NET's own validation to reject.
+            return null;
         }
     }
 }
