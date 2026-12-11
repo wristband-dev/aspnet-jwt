@@ -25,7 +25,7 @@ internal class MockJwksProvider : IJwksProvider
             ValidIssuer = _issuerDomain,
             ValidateAudience = false,
             ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromMinutes(5),
+            ClockSkew = TimeSpan.Zero,
             ValidateIssuerSigningKey = true,
             ValidAlgorithms = new[] { "RS256" },
             IssuerSigningKey = testSigningKey,

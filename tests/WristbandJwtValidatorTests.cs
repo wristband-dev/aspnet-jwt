@@ -1,6 +1,8 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Reflection;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Wristband.AspNet.Auth.Jwt.Tests;
 
@@ -258,6 +260,117 @@ public class WristbandJwtValidatorTests
     }
 
     [Fact]
+    public async Task Validate_WithMissingExp_ReturnsMissingOrInvalidExpError()
+    {
+        var domain = "test.wristband.dev";
+        var issuer = $"https://{domain}";
+        var config = new WristbandJwtValidatorConfig { WristbandApplicationVanityDomain = domain };
+        var validator = WristbandJwtValidator.Create(config);
+
+        var mockProvider = new MockJwksProvider(TestJwtTokenGenerator.GetTestRsaKey(), issuer);
+        var providerField = typeof(WristbandJwtValidator).GetField("_jwksProvider", BindingFlags.NonPublic | BindingFlags.Instance);
+        providerField?.SetValue(validator, mockProvider);
+
+        var token = CreateSignedToken(issuer, payload => { });
+        var result = await validator.Validate(token);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("Token has a missing or invalid exp claim", result.ErrorMessage);
+        Assert.Null(result.Payload);
+    }
+
+    [Fact]
+    public async Task Validate_WithNonNumericExp_ReturnsMissingOrInvalidExpError()
+    {
+        var domain = "test.wristband.dev";
+        var issuer = $"https://{domain}";
+        var config = new WristbandJwtValidatorConfig { WristbandApplicationVanityDomain = domain };
+        var validator = WristbandJwtValidator.Create(config);
+
+        var mockProvider = new MockJwksProvider(TestJwtTokenGenerator.GetTestRsaKey(), issuer);
+        var providerField = typeof(WristbandJwtValidator).GetField("_jwksProvider", BindingFlags.NonPublic | BindingFlags.Instance);
+        providerField?.SetValue(validator, mockProvider);
+
+        var token = CreateSignedToken(issuer, payload => payload.Add("exp", "not-a-number"));
+        var result = await validator.Validate(token);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("Token has a missing or invalid exp claim", result.ErrorMessage);
+        Assert.Null(result.Payload);
+    }
+
+    // .NET on its own would accept a numeric string as a valid exp.
+    [Fact]
+    public async Task Validate_WithNumericStringExp_ReturnsMissingOrInvalidExpError()
+    {
+        var domain = "test.wristband.dev";
+        var issuer = $"https://{domain}";
+        var config = new WristbandJwtValidatorConfig { WristbandApplicationVanityDomain = domain };
+        var validator = WristbandJwtValidator.Create(config);
+
+        var mockProvider = new MockJwksProvider(TestJwtTokenGenerator.GetTestRsaKey(), issuer);
+        var providerField = typeof(WristbandJwtValidator).GetField("_jwksProvider", BindingFlags.NonPublic | BindingFlags.Instance);
+        providerField?.SetValue(validator, mockProvider);
+
+        var futureExp = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds().ToString();
+        var token = CreateSignedToken(issuer, payload => payload.Add("exp", futureExp));
+        var result = await validator.Validate(token);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("Token has a missing or invalid exp claim", result.ErrorMessage);
+        Assert.Null(result.Payload);
+    }
+
+    // .NET on its own would accept a numeric string nbf, and fail with a generic decoding error on the others.
+    [Theory]
+    [InlineData("not-a-number")]
+    [InlineData("1700000000")]
+    [InlineData(null)]
+    public async Task Validate_WithNonNumericNbf_ReturnsInvalidNbfError(string? nbf)
+    {
+        var domain = "test.wristband.dev";
+        var issuer = $"https://{domain}";
+        var config = new WristbandJwtValidatorConfig { WristbandApplicationVanityDomain = domain };
+        var validator = WristbandJwtValidator.Create(config);
+
+        var mockProvider = new MockJwksProvider(TestJwtTokenGenerator.GetTestRsaKey(), issuer);
+        var providerField = typeof(WristbandJwtValidator).GetField("_jwksProvider", BindingFlags.NonPublic | BindingFlags.Instance);
+        providerField?.SetValue(validator, mockProvider);
+
+        var futureExp = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
+        var token = CreateSignedToken(issuer, payload =>
+        {
+            payload.Add("exp", futureExp);
+            payload.Add("nbf", nbf!);
+        });
+        var result = await validator.Validate(token);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("Token has an invalid nbf claim", result.ErrorMessage);
+        Assert.Null(result.Payload);
+    }
+
+    [Fact]
+    public async Task Validate_WithFutureNbf_ReturnsNotYetValidError()
+    {
+        var domain = "test.wristband.dev";
+        var issuer = $"https://{domain}";
+        var config = new WristbandJwtValidatorConfig { WristbandApplicationVanityDomain = domain };
+        var validator = WristbandJwtValidator.Create(config);
+
+        var mockProvider = new MockJwksProvider(TestJwtTokenGenerator.GetTestRsaKey(), issuer);
+        var providerField = typeof(WristbandJwtValidator).GetField("_jwksProvider", BindingFlags.NonPublic | BindingFlags.Instance);
+        providerField?.SetValue(validator, mockProvider);
+
+        var notYetValidToken = TestJwtTokenGenerator.CreateNotYetValidToken(issuer);
+        var result = await validator.Validate(notYetValidToken);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("Token not yet valid", result.ErrorMessage);
+        Assert.Null(result.Payload);
+    }
+
+    [Fact]
     public async Task Validate_WithInvalidSignature_ReturnsInvalidSignatureError()
     {
         var domain = "test.wristband.dev";
@@ -364,5 +477,22 @@ public class WristbandJwtValidatorTests
         Assert.NotNull(result.ErrorMessage);
         // context.User exists but is not authenticated
         Assert.False(context.User.Identity?.IsAuthenticated ?? false);
+    }
+
+    // Signs a token with only iss and sub, plus whatever the test adds. Unlike TestJwtTokenGenerator,
+    // this doesn't add exp automatically, so tests can leave it out or give it a bad value.
+    private static string CreateSignedToken(string issuer, Action<JwtPayload> addClaims)
+    {
+        var signingCredentials = new SigningCredentials(
+            new RsaSecurityKey(TestJwtTokenGenerator.GetTestRsaKey()),
+            SecurityAlgorithms.RsaSha256);
+        var payload = new JwtPayload
+        {
+            { "iss", issuer },
+            { "sub", "test-user-123" },
+        };
+        addClaims(payload);
+
+        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(new JwtHeader(signingCredentials), payload));
     }
 }
