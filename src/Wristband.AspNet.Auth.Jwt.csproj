@@ -9,6 +9,10 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.0" Condition="'$(TargetFramework)' == 'net9.0'" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <!-- JwtBearer's IdentityModel dependencies only require Microsoft.Bcl.Cryptography >= 10.0.2, which is affected by
+         GHSA-jhxf-6qff-p2jg. These pin the patched versions until the IdentityModel packages require them. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
     <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
